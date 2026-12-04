@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KET Speaking Practice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎤</text></svg>" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" id="brandLink"><span class="brand-mic">🎤</span> KET Speaking <small>A2 Key · Part 1 & 2</small></a>
+    <div class="topbar-right">
+      <span class="ai-badge" id="aiBadge">Đang kết nối…</span>
+      <button class="icon-btn" id="settingsBtn" title="Cài đặt" aria-label="Cài đặt">⚙️</button>
+    </div>
+  </header>
+
+  <!-- ============ HOME ============ -->
+  <main id="home" class="screen">
+    <section class="hero">
+      <figure class="snowman xmas-only" aria-hidden="true">
+        <span class="snow-bubble">Merry Christmas! 🎄</span>
+        <svg viewBox="0 0 120 160" role="img">
+          <ellipse cx="60" cy="153" rx="42" ry="6" fill="rgba(43,80,224,.13)" />
+          <g class="sm-body">
+            <circle cx="60" cy="120" r="33" fill="#fff" stroke="#cfe2f6" stroke-width="2.5" />
+            <circle cx="60" cy="79" r="25" fill="#fff" stroke="#cfe2f6" stroke-width="2.5" />
+            <path d="M37 79 L15 64 M21 68 L13 70 M23 70 L20 61" stroke="#7a4a20" stroke-width="3" stroke-linecap="round" fill="none" />
+            <g class="sm-arm">
+              <path d="M83 78 L106 60 M100 64 L108 66 M99 65 L99 56" stroke="#7a4a20" stroke-width="3" stroke-linecap="round" fill="none" />
+            </g>
+            <circle cx="60" cy="74" r="2.6" fill="#1b2340" />
+            <circle cx="60" cy="86" r="2.6" fill="#1b2340" />
+            <circle cx="60" cy="110" r="2.8" fill="#1b2340" />
+            <circle cx="60" cy="124" r="2.8" fill="#1b2340" />
+            <circle cx="60" cy="44" r="19" fill="#fff" stroke="#cfe2f6" stroke-width="2.5" />
+            <circle cx="47" cy="50" r="3.6" fill="#ffc9d6" />
+            <circle cx="73" cy="50" r="3.6" fill="#ffc9d6" />
+            <circle cx="53" cy="41" r="2.4" fill="#1b2340" />
+            <circle cx="67" cy="41" r="2.4" fill="#1b2340" />
+            <path d="M60 45 L77 49 L60 50 Z" fill="#f97316" />
+            <path d="M52 53 Q60 59 68 53" stroke="#1b2340" stroke-width="2" stroke-linecap="round" fill="none" />
+            <path d="M40 60 Q60 69 80 60 L81 67 Q60 76 39 67 Z" fill="#e11d48" />
+            <path d="M66 66 L74 65 L77 86 L69 87 Z" fill="#e11d48" />
+            <path d="M68 74 L76 73 M69 79 L77 78" stroke="#fff" stroke-width="2" />
+            <path d="M42 30 Q55 3 85 13 L79 30 Z" fill="#e11d48" />
+            <rect x="38" y="26" width="45" height="9" rx="4.5" fill="#fff" stroke="#e2e8f0" />
+            <circle cx="87" cy="13" r="5.5" fill="#fff" stroke="#e2e8f0" />
+          </g>
+        </svg>
+      </figure>
+      <h1>Luyện nói KET – Speaking Part 1 & 2</h1>
+      <p>Đọc câu hỏi, bấm <b>🎤</b> khi sẵn sàng, trả lời tối đa <b>45 giây</b>. Xong bài, AI chấm theo 4 tiêu chí Cambridge A2 Key.</p>
+      <div class="student-box" id="studentBox">
+        <label for="studentName">👤 Tên học sinh</label>
+        <input id="studentName" maxlength="60" autocomplete="name" placeholder="Nhập họ và tên để lưu điểm" />
+        <small id="studentHint">Điểm được lưu theo tên này – mỗi lần luyện hãy nhập đúng một tên.</small>
+      </div>
+      <div class="warn" id="browserWarn" hidden></div>
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="p1" role="tab">Part 1 · Interview</button>
+      <button class="tab" data-tab="p2" role="tab">Part 2 · Discussion</button>
+    </div>
+
+    <section id="tab-p1" class="tab-panel">
+      <div class="panel-head">
+        <p class="muted">Mỗi chủ đề 8 câu, từ <b>dễ</b> đến <b>khó</b>. Câu cuối là câu <i>“Tell us about…”</i> – hãy nói 3–5 câu.</p>
+      </div>
+      <div class="grid" id="topicGrid"></div>
+    </section>
+
+    <section id="tab-p2" class="tab-panel" hidden>
+      <div class="panel-head">
+        <p class="muted">Bạn và <b>Alex</b> (AI đóng vai thí sinh) cùng nói về 5 bức tranh. <b>Bạn hỏi Alex 2 câu</b>, sau đó <b>Alex hỏi lại bạn 2 câu</b>.</p>
+      </div>
+      <div class="grid" id="setGrid"></div>
+    </section>
+
+    <section class="community" id="community" hidden>
+      <div class="card">
+        <h3>🏆 Bảng vinh danh</h3>
+        <p class="sub" id="honorSub">Điểm cao nhất của mỗi bạn (thang 20).</p>
+        <div class="honor-cols" id="honorCols"></div>
+      </div>
+      <div class="card">
+        <h3>📖 Bài mẫu điểm cao</h3>
+        <p class="sub">Câu trả lời được AI chấm 4–5/5 của các bạn (đã sửa lỗi nhỏ). Bấm 🔊 để nghe rồi nói theo.</p>
+        <div class="sample-pick"><select id="sampleTopic" aria-label="Chọn chủ đề"></select></div>
+        <div id="sampleList"></div>
+      </div>
+    </section>
+
+    <details class="card criteria-box">
+      <summary>📋 Tiêu chí chấm điểm Cambridge A2 Key (mỗi tiêu chí 0–5, tổng 20)</summary>
+      <div id="criteriaInfo"></div>
+    </details>
+
+    <section class="card history-box" id="historyBox" hidden>
+      <h3>🕘 Lịch sử luyện tập</h3>
+      <ul id="historyList"></ul>
+    </section>
+
+    <details class="card credits-box">
+      <summary>📷 Nguồn ảnh – Wikimedia Commons</summary>
+      <p class="small-note">Ảnh thật lấy từ Wikimedia Commons (kho ảnh của Wikipedia), dùng theo giấy phép tự do ghi bên cạnh. Bấm vào tên để xem ảnh gốc.</p>
+      <div id="photoCredits"></div>
+    </details>
+  </main>
+
+  <!-- ============ EXAM ============ -->
+  <main id="exam" class="screen" hidden>
+    <div class="exam-head">
+      <button class="ghost small" id="exitBtn">✕ Thoát</button>
+      <div class="exam-title"><b id="examTitle"></b><small id="examProgress"></small></div>
+      <div class="steps" id="examSteps"></div>
+    </div>
+
+    <div id="stage"></div>
+
+    <div class="dock" id="dock">
+      <p class="dock-status" id="dockStatus"></p>
+
+      <div class="hints" id="hintBox" hidden></div>
+
+      <div class="live" id="liveBox" hidden>
+        <span class="live-label">Bạn đang nói</span>
+        <p id="liveText"></p>
+      </div>
+
+      <div class="review" id="reviewBox" hidden>
+        <audio id="reviewAudio" controls></audio>
+        <textarea id="reviewText" rows="2" readonly></textarea>
+        <small class="muted" id="reviewNote"></small>
+      </div>
+
+      <div class="dock-row">
+        <button class="ghost" id="replayBtn">🔊 Nghe lại</button>
+        <div class="mic-wrap">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="ring-bg" cx="60" cy="60" r="54" />
+            <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="54" />
+          </svg>
+          <button class="mic" id="micBtn" aria-label="Bắt đầu ghi âm">
+            <svg class="i-mic" viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+            <svg class="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          </button>
+        </div>
+        <button class="ghost" id="hintBtn">💡 Gợi ý</button>
+      </div>
+      <div class="timer" id="timer">0:45</div>
+
+      <div class="review-actions" id="reviewActions" hidden>
+        <button class="ghost" id="redoBtn">🔁 Thu lại</button>
+        <button class="primary" id="nextBtn">Tiếp tục ➜</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ RESULT ============ -->
+  <main id="result" class="screen" hidden></main>
+
+  <!-- ============ OVERLAY ============ -->
+  <div class="overlay" id="overlay" hidden>
+    <div class="overlay-card">
+      <div class="spinner" id="overlaySpinner"></div>
+      <h3 id="overlayTitle">Đang chấm bài…</h3>
+      <p class="muted" id="overlayText"></p>
+      <div class="overlay-actions" id="overlayActions" hidden>
+        <button class="ghost" id="overlayHome">Về trang chủ</button>
+        <button class="primary" id="overlayRetry">Thử lại</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ NHẬP TÊN TRƯỚC KHI LÀM BÀI ============ -->
+  <dialog id="nameDlg">
+    <form method="dialog" class="settings name-form">
+      <h3>👤 Bạn tên là gì?</h3>
+      <p class="name-topic" id="nameDlgTopic"></p>
+      <label>Họ và tên
+        <input id="nameDlgInput" maxlength="60" autocomplete="name" placeholder="Ví dụ: Nguyễn Minh Anh" />
+      </label>
+      <small class="name-hint" id="nameDlgHint"></small>
+      <div class="settings-actions">
+        <button type="button" class="ghost" id="nameDlgCancel">Hủy</button>
+        <button class="primary" value="start" id="nameDlgStart">Bắt đầu làm bài ➜</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ SETTINGS ============ -->
+  <dialog id="settingsDlg">
+    <form method="dialog" class="settings">
+      <h3>⚙️ Cài đặt</h3>
+      <label>Tốc độ đọc của giám khảo / Alex
+        <select id="setRate">
+          <option value="0.8">Chậm (0.8)</option>
+          <option value="0.9">Vừa (0.9)</option>
+          <option value="1">Bình thường (1.0)</option>
+        </select>
+      </label>
+      <label>Giọng & nhận dạng giọng nói
+        <select id="setAccent">
+          <option value="en-GB">Anh – Anh (en-GB)</option>
+          <option value="en-US">Anh – Mỹ (en-US)</option>
+        </select>
+      </label>
+      <div class="field">Giọng giám khảo
+        <div class="voice-row">
+          <select id="setVoiceExaminer"></select>
+          <button type="button" class="ghost small" data-preview="examiner">▶ Nghe thử</button>
+        </div>
+      </div>
+      <div class="field">Giọng bạn thi Alex
+        <div class="voice-row">
+          <select id="setVoicePartner"></select>
+          <button type="button" class="ghost small" data-preview="partner">▶ Nghe thử</button>
+        </div>
+      </div>
+      <p class="small-note" id="voiceTip"></p>
+      <label class="check"><input type="checkbox" id="setSubs" /> Hiện chữ word-by-word khi máy đọc</label>
+      <label class="check"><input type="checkbox" id="setXmas" /> ❄️ Hiệu ứng Giáng sinh (tuyết rơi, người tuyết)</label>
+      <label id="codeRow" hidden>Mã truy cập (do giáo viên cung cấp)
+        <input type="password" id="setCode" autocomplete="off" />
+      </label>
+      <div class="settings-actions">
+        <button class="ghost" value="cancel">Đóng</button>
+        <button class="primary" id="saveSettings" value="save">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
