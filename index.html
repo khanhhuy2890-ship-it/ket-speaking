@@ -224,6 +224,22 @@
         </div>
       </div>
       <p class="small-note" id="voiceTip"></p>
+      <div class="field">Micro
+        <div class="voice-row">
+          <select id="setMic">
+            <option value="auto">Tự động (nên dùng)</option>
+            <option value="both">Ghi âm + nhận dạng</option>
+            <option value="text">Chỉ nhận dạng giọng nói</option>
+          </select>
+          <button type="button" class="ghost small" id="micTestBtn">🎤 Thử micro</button>
+        </div>
+        <div class="mic-test" id="micTest" hidden>
+          <div class="mic-level" id="micLevelBox"><i id="micLevel"></i></div>
+          <p id="micTestText"></p>
+          <audio id="micTestAudio" controls hidden></audio>
+        </div>
+      </div>
+      <p class="small-note" id="micTip"></p>
       <label class="check"><input type="checkbox" id="setSubs" /> Hiện chữ word-by-word khi máy đọc</label>
       <label class="check"><input type="checkbox" id="setXmas" /> ❄️ Hiệu ứng Giáng sinh (tuyết rơi, người tuyết)</label>
       <label id="codeRow" hidden>Mã truy cập (do giáo viên cung cấp)

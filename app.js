@@ -25,6 +25,27 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
 const RING = 339.3;
 
+// Thiết bị: điện thoại (Android, iPhone/iPad) và trình duyệt nằm bên trong ứng dụng (Zalo, Facebook…)
+const UA = navigator.userAgent || "";
+const IS_IOS = /iPad|iPhone|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const IS_ANDROID =
+  /Android/i.test(UA) || navigator.userAgentData?.platform === "Android" || (/Linux/.test(UA) && !/CrOS/.test(UA) && navigator.maxTouchPoints > 1);
+const IS_MOBILE = IS_IOS || IS_ANDROID;
+const IN_APP = (() => {
+  const apps = [
+    ["Zalo", /Zalo/i],
+    ["Messenger", /Messenger|FB_IAB\/MESSENGER/i],
+    ["Facebook", /FBAN|FBAV|FB_IAB|FBIOS/i],
+    ["Instagram", /Instagram/i],
+    ["TikTok", /musical_ly|BytedanceWebview|TikTok/i],
+    ["LINE", /\bLine\//],
+    ["WeChat", /MicroMessenger/i],
+  ];
+  for (const [name, re] of apps) if (re.test(UA)) return name;
+  return IS_ANDROID && /; wv\)/.test(UA) ? "ứng dụng này" : "";
+})();
+const BROWSER_APP = IS_IOS ? "Safari" : "Chrome";
+
 const store = {
   get(key, fallback) {
     try {
@@ -42,7 +63,7 @@ const store = {
 };
 
 const settings = Object.assign(
-  { rate: 0.9, accent: "en-GB", subtitles: true, xmas: true, count: "5", code: "", voices: { examiner: "", partner: "" } },
+  { rate: 0.9, accent: "en-GB", subtitles: true, xmas: true, count: "5", code: "", mic: "auto", voices: { examiner: "", partner: "" } },
   store.get("ket.settings", {}),
 );
 const saveSettings = () => store.set("ket.settings", settings);
@@ -502,6 +523,19 @@ function speakGroup(groupWords, offset, reveal, voice, pitch, token, rateArg) {
 /* =========================================================================
    Recorder: MediaRecorder (nghe lại) + SpeechRecognition (chữ) + đo khoảng lặng
    ========================================================================= */
+// Lỗi nhận dạng giọng nói không tự hết được (thu tiếp cũng vô ích)
+const FATAL_SR = ["not-allowed", "service-not-allowed", "network", "audio-capture", "language-not-supported"];
+
+// Nhiều điện thoại (Android, iPhone) không cho vừa ghi âm vừa nhận dạng giọng nói: micro chỉ phục vụ một bên,
+// bên kia nhận im lặng. Khi đó chỉ nhận dạng (không có bản ghi để nghe lại, điểm vẫn chấm bình thường).
+//   auto: máy tính ghi âm + nhận dạng, điện thoại chỉ nhận dạng · both: luôn cả hai · text: chỉ nhận dạng
+function recordAudio(mode = settings.mic) {
+  if (!SR) return true; // không nhận dạng được thì phải ghi âm để học sinh nghe lại rồi gõ
+  if (mode === "both") return true;
+  if (mode === "text") return false;
+  return !IS_MOBILE;
+}
+
 class Recorder {
   stream = null;
   ac = null;
@@ -519,11 +553,16 @@ class Recorder {
     return this.stream;
   }
 
-  async start({ maxSec, onText, onTick, onLimit }) {
-    const stream = await this.ensureStream();
+  async start({ maxSec, audio = true, onText, onTick, onLimit, onLevel, onFatal }) {
+    // Không ghi âm: nhả micro cho phần nhận dạng giọng nói. Không có "await" trước listen() để Safari
+    // vẫn coi là do người dùng bấm.
+    let stream = null;
+    if (audio) stream = await this.ensureStream();
+    else this.release();
     this.gen++;
     this.active = true;
     this.onText = onText;
+    this.onFatal = onFatal;
     this.doneFinals = [];
     this.doneConfs = [];
     this.curFinals = [];
@@ -532,9 +571,12 @@ class Recorder {
     this.srError = null;
     this.chunks = [];
     this.rec = null;
+    this.src = null;
+    // Khi không có micro riêng để đo âm lượng: ước lượng khoảng ngừng từ lúc có chữ mới
+    this.srTime = { pauses: 0, longest: 0, first: null, last: null };
 
     this.mr = null;
-    if (window.MediaRecorder) {
+    if (stream && window.MediaRecorder) {
       try {
         this.mr = new MediaRecorder(stream);
         this.mr.ondataavailable = (e) => e.data?.size && this.chunks.push(e.data);
@@ -546,7 +588,7 @@ class Recorder {
 
     // Đo âm lượng để đếm các khoảng lặng > 2 giây (dấu hiệu ngập ngừng)
     this.vad = null;
-    try {
+    if (stream) try {
       this.ac ??= new (window.AudioContext || window.webkitAudioContext)();
       if (this.ac.state === "suspended") await this.ac.resume();
       this.src = this.ac.createMediaStreamSource(stream);
@@ -560,6 +602,7 @@ class Recorder {
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
+        onLevel?.(rms);
         const now = performance.now();
         if (rms > 0.015) {
           if (v.first !== null && v.silentMs >= 2000) {
@@ -604,14 +647,29 @@ class Recorder {
           if (r[0].confidence > 0) confs.push(r[0].confidence);
         } else inter += r[0].transcript;
       }
-      this.curFinals = fin;
-      this.curConfs = confs;
+      // Chrome Android hay trả lại cả câu đã nhận trước đó trong kết quả sau ("I", "I like", "I like it"):
+      // bỏ câu nào bị câu ngay sau nó lặp lại từ đầu.
+      const keep = fin.map((t, i) => !(i + 1 < fin.length && fin[i + 1].toLowerCase().startsWith(t.toLowerCase())));
+      this.curFinals = fin.filter((_, i) => keep[i]);
+      this.curConfs = fin.length === confs.length ? confs.filter((_, i) => keep[i]) : confs;
       this.interim = inter.trim();
+      const st = this.srTime;
+      const now = performance.now();
+      if (st.last !== null && now - st.last >= 2000) {
+        st.pauses++;
+        st.longest = Math.max(st.longest, now - st.last);
+      }
+      if (st.first === null) st.first = now;
+      st.last = now;
       this.onText?.(this.text());
     };
     rec.onerror = (e) => {
       if (gen !== this.gen) return;
-      if (["not-allowed", "service-not-allowed", "network", "audio-capture", "language-not-supported"].includes(e.error)) this.srError = e.error;
+      if (FATAL_SR.includes(e.error)) {
+        this.srError = e.error;
+        // Không ghi âm (hoặc nhận dạng không lấy được tiếng): nói tiếp cũng không được gì → dừng để báo ngay.
+        if (!this.stream || e.error === "audio-capture") this.onFatal?.(e.error);
+      }
     };
     rec.onend = () => {
       if (gen !== this.gen) return;
@@ -682,13 +740,19 @@ class Recorder {
 
     const transcript = this.text();
     const blob = this.chunks.length ? new Blob(this.chunks, { type: this.mr?.mimeType || "audio/webm" }) : null;
-    const v = this.vad;
+    const v = this.vad || (this.srTime.first !== null ? this.srTime : null);
     const speaking = v && v.first !== null ? Math.max(1, (v.last - v.first) / 1000) : seconds;
+    const heard = this.vad && this.vad.first !== null ? (this.vad.last - this.vad.first) / 1000 : 0;
     const confs = this.doneConfs;
     return {
       transcript,
       audioUrl: blob ? URL.createObjectURL(blob) : null,
       srError: this.srError,
+      audioMode: !!this.stream,
+      // Micro thu được tiếng nói (≥ 2 giây) mà nhận dạng không ra chữ nào: dấu hiệu máy không cho dùng micro
+      // cho cả hai việc cùng lúc.
+      conflict: !!(SR && this.stream && !transcript &&
+        (this.srError === "audio-capture" || (!this.srError && seconds >= 3 && heard >= 2))),
       meta: {
         seconds: +seconds.toFixed(1),
         speaking: +speaking.toFixed(1),
@@ -784,11 +848,40 @@ function waitRetry(message) {
 }
 
 function micErrorText(err) {
+  if (IN_APP) return `🚫 ${IN_APP} chặn micro. Bấm ⋯ hoặc ⋮ ở góc trên → "Mở bằng trình duyệt" (${BROWSER_APP}), rồi làm lại.`;
   if (err?.name === "NotAllowedError" || err?.name === "SecurityError")
-    return "🚫 Trình duyệt đang chặn micro. Bấm biểu tượng ổ khóa trên thanh địa chỉ → cho phép Micro, rồi bấm 🎤 lại.";
-  if (err?.name === "NotFoundError") return "🚫 Không tìm thấy micro. Hãy cắm tai nghe/micro rồi bấm 🎤 lại.";
+    return "🚫 Micro đang bị chặn. Bấm biểu tượng ổ khóa cạnh địa chỉ web → cho phép Micro, rồi bấm 🎤 lại. Nếu vẫn bị chặn: vào Cài đặt của máy → Quyền riêng tư → Micro → cho phép trình duyệt.";
+  if (err?.name === "NotFoundError" || err?.name === "OverconstrainedError")
+    return "🚫 Máy không tìm thấy micro. Hãy cắm tai nghe có micro (hoặc bật micro trong Cài đặt của máy) rồi bấm 🎤 lại.";
+  if (err?.name === "NotReadableError" || err?.name === "AbortError")
+    return "🚫 Micro đang bị ứng dụng khác dùng (Zalo, Zoom, Meet, ghi âm…) hoặc bị máy chặn. Tắt ứng dụng đó rồi bấm 🎤 lại.";
   if (err?.name === "InsecureError") return "🚫 Micro chỉ hoạt động trên http://localhost hoặc trang https://.";
   return "🚫 Không bật được micro: " + (err?.message || err);
+}
+
+// Lời nhắc dưới câu trả lời khi máy không ra chữ (hoặc ra chữ lỗi)
+function srNoteText(r) {
+  const e = r.srError;
+  if (r.switched)
+    return "⚠️ Máy này không cho vừa ghi âm vừa nhận dạng giọng nói. Đã chuyển sang chế độ chỉ nhận dạng (không nghe lại được bản ghi) – bấm 🔁 Thu lại để nói lại.";
+  if (r.conflict)
+    return "⚠️ Micro có thu tiếng nhưng phần nhận dạng không nghe được. Vào ⚙️ Cài đặt → Micro → chọn “Chỉ nhận dạng giọng nói” rồi thu lại.";
+  if (e === "network")
+    return "⚠️ Không kết nối được dịch vụ nhận dạng giọng nói. Kiểm tra mạng rồi thu lại, hoặc gõ câu trả lời. Nếu lần nào cũng bị: hãy dùng Chrome hoặc Edge (Cốc Cốc, Brave, Opera có thể không nhận dạng được).";
+  if (e === "not-allowed" || e === "service-not-allowed")
+    return IS_IOS
+      ? "⚠️ iPhone/iPad đang chặn nhận dạng giọng nói. Bật Siri (Cài đặt → Siri) và cho Safari dùng Micro (Cài đặt → Safari → Micro), rồi thu lại."
+      : IN_APP
+        ? `⚠️ ${IN_APP} chặn micro. Bấm ⋯ hoặc ⋮ ở góc trên → "Mở bằng trình duyệt" (${BROWSER_APP}).`
+        : "⚠️ Trình duyệt chặn micro / nhận dạng giọng nói. Bấm biểu tượng ổ khóa cạnh địa chỉ web → cho phép Micro, rồi thu lại (hoặc gõ câu trả lời).";
+  if (e === "audio-capture")
+    return "⚠️ Phần nhận dạng không lấy được tiếng từ micro. Tắt các ứng dụng đang dùng micro (Zalo, Zoom, Meet…) rồi thu lại.";
+  if (e === "language-not-supported") return "⚠️ Máy này không nhận dạng được tiếng Anh. Hãy dùng Chrome hoặc Edge, hoặc gõ câu trả lời.";
+  if (!SR)
+    return IS_IOS
+      ? "⚠️ Trình duyệt này không chuyển giọng nói thành chữ. Hãy mở trang bằng Safari, hoặc gõ lại câu bạn vừa nói."
+      : "⚠️ Trình duyệt này không chuyển giọng nói thành chữ (nên dùng Chrome hoặc Edge). Hãy gõ lại câu bạn vừa nói.";
+  return "⚠️ Máy chưa nghe rõ. Hãy thu lại (nói to, gần micro hơn) hoặc gõ câu trả lời.";
 }
 
 async function startRecording() {
@@ -800,9 +893,11 @@ async function startRecording() {
   try {
     await recorder.start({
       maxSec: MAX_ANSWER_SECONDS,
+      audio: recordAudio(),
       onText: (t) => ($("#liveText").textContent = t || "…"),
       onTick: updateRing,
       onLimit: () => stopRecording(true),
+      onFatal: () => setTimeout(() => stopRecording(false), 50),
     });
   } catch (err) {
     if (dock.pending === p) setDock("error", micErrorText(err));
@@ -812,7 +907,7 @@ async function startRecording() {
     recorder.cancel();
     return;
   }
-  setDock("recording", "🔴 Đang ghi âm… nói xong thì bấm ⏹");
+  setDock("recording", recorder.stream ? "🔴 Đang ghi âm… nói xong thì bấm ⏹" : "🔴 Đang nghe… nói xong thì bấm ⏹");
 }
 
 async function stopRecording(timedOut) {
@@ -827,21 +922,20 @@ async function stopRecording(timedOut) {
     return;
   }
   p.result = r;
+  // Máy không cho dùng micro cho cả ghi âm lẫn nhận dạng: từ giờ chỉ nhận dạng (lưu lại cho lần sau).
+  if (r.conflict && settings.mic === "auto") {
+    settings.mic = "text";
+    saveSettings();
+    recorder.release();
+    r.switched = true;
+  }
 
   const ta = $("#reviewText");
   const editable = !SR || !!r.srError || !r.transcript;
   ta.value = r.transcript;
   ta.readOnly = !editable;
   ta.placeholder = editable ? "Gõ lại câu bạn vừa nói (nếu muốn) rồi bấm Tiếp tục." : "";
-  $("#reviewNote").textContent = editable
-    ? r.srError === "network"
-      ? "⚠️ Mất kết nối dịch vụ nhận dạng giọng nói. Bạn có thể thu lại hoặc gõ câu trả lời."
-      : r.srError === "not-allowed" || r.srError === "service-not-allowed"
-        ? "⚠️ Trình duyệt chặn nhận dạng giọng nói. Hãy cho phép Micro cho trang này, hoặc gõ câu trả lời."
-        : SR
-        ? "⚠️ Máy chưa nghe rõ. Hãy thu lại (nói to, gần micro hơn) hoặc gõ câu trả lời."
-        : "⚠️ Trình duyệt không chuyển giọng nói thành chữ. Hãy gõ lại câu bạn vừa nói."
-    : `${r.meta.words} từ · ${Math.round(r.meta.seconds)} giây`;
+  $("#reviewNote").textContent = editable ? srNoteText(r) : `${r.meta.words} từ · ${Math.round(r.meta.seconds)} giây`;
   const au = $("#reviewAudio");
   au.hidden = !r.audioUrl;
   if (r.audioUrl) au.src = r.audioUrl;
@@ -1431,11 +1525,35 @@ function renderHome() {
   ).join("")}</div><p class="small-note">Band 4 và 2: có đặc điểm của cả band trên và dưới. Band 0: dưới band 1.</p>`;
 
   const warn = [];
+  if (IN_APP)
+    warn.push(
+      `📵 Bạn đang mở trang bên trong <b>${esc(IN_APP)}</b> – ở đây micro thường bị chặn. Bấm <b>⋯</b> hoặc <b>⋮</b> ở góc trên → <b>Mở bằng trình duyệt</b> (${BROWSER_APP}). Hoặc chép link rồi dán vào ${BROWSER_APP}:` +
+        `<span class="copy-row"><input id="pageLink" readonly value="${esc(location.href.split("#")[0])}" /><button type="button" class="ghost small" id="copyLinkBtn">📋 Chép link</button></span>`,
+    );
   if (!window.isSecureContext) warn.push("Micro chỉ hoạt động khi mở trang bằng <b>http://localhost</b> hoặc <b>https://</b>.");
-  if (!SR) warn.push("Trình duyệt này không chuyển giọng nói thành chữ. Hãy dùng <b>Google Chrome</b> hoặc <b>Microsoft Edge</b> (vẫn ghi âm được nhưng bạn sẽ phải gõ lại câu trả lời).");
+  if (!SR && !IN_APP)
+    warn.push(
+      IS_IOS
+        ? "Trình duyệt này không chuyển giọng nói thành chữ. Trên iPhone/iPad hãy mở trang bằng <b>Safari</b> (iOS 14.5 trở lên) và bật <b>Siri</b>."
+        : "Trình duyệt này không chuyển giọng nói thành chữ. Hãy dùng <b>Google Chrome</b> hoặc <b>Microsoft Edge</b> (vẫn ghi âm được nhưng bạn sẽ phải gõ lại câu trả lời).",
+    );
   if (!synth) warn.push("Trình duyệt này không đọc được câu hỏi thành tiếng – câu hỏi vẫn hiện chữ.");
   $("#browserWarn").innerHTML = warn.join("<br>");
   $("#browserWarn").hidden = !warn.length;
+  $("#copyLinkBtn")?.addEventListener("click", async () => {
+    const input = $("#pageLink");
+    input.select();
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      ok = true;
+    } catch {
+      try {
+        ok = document.execCommand("copy");
+      } catch {}
+    }
+    $("#copyLinkBtn").textContent = ok ? "✅ Đã chép" : "Giữ ngón tay vào ô để chép";
+  });
   renderHistory();
 }
 
@@ -1701,10 +1819,92 @@ function openSettings() {
   $("#setCode").value = settings.code || "";
   $("#codeRow").hidden = !health?.needsCode;
   fillVoiceSettings(settings.voices?.examiner, settings.voices?.partner);
+  $("#setMic").value = settings.mic || "auto";
+  $("#micTest").hidden = true;
+  updateMicTip();
   $("#settingsDlg").returnValue = "";
   $("#settingsDlg").showModal();
 }
 $("#settingsBtn").addEventListener("click", openSettings);
+
+/* ---- Micro: chế độ + thử micro ---- */
+function updateMicTip() {
+  const mode = $("#setMic").value;
+  $("#micTip").textContent = !SR
+    ? "Trình duyệt này không nhận dạng giọng nói: web chỉ ghi âm, bạn nghe lại rồi gõ câu trả lời."
+    : (recordAudio(mode)
+        ? "Máy này sẽ ghi âm + nhận dạng: nghe lại được giọng mình. "
+        : "Máy này sẽ chỉ nhận dạng giọng nói: không nghe lại được bản ghi, điểm vẫn chấm bình thường. ") +
+      "Nhiều điện thoại không cho làm cả hai cùng lúc (máy có micro nhưng không ra chữ) – khi đó chọn “Chỉ nhận dạng giọng nói”. Bấm 🎤 Thử micro để kiểm tra.";
+}
+$("#setMic").addEventListener("change", updateMicTip);
+
+let micTest = null;
+function endMicTest(cancel) {
+  if (!micTest) return;
+  const t = micTest;
+  micTest = null;
+  $("#micTestBtn").textContent = "🎤 Thử micro";
+  $("#micLevel").style.width = "0";
+  if (cancel) {
+    t.rec.cancel();
+    t.rec.release();
+    return;
+  }
+  return t.rec.stop().then((r) => {
+    t.rec.release();
+    if (!r) return;
+    const out = $("#micTestText");
+    const au = $("#micTestAudio");
+    if (r.audioUrl) {
+      au.src = r.audioUrl;
+      au.hidden = false;
+    }
+    if (r.transcript) out.textContent = `✅ Máy nghe được: “${r.transcript}”`;
+    else if (r.conflict) {
+      $("#setMic").value = "text";
+      updateMicTip();
+      out.textContent = "⚠️ Micro có thu tiếng nhưng phần nhận dạng không nghe được. Đã chọn “Chỉ nhận dạng giọng nói” – bấm 🎤 Thử micro lại, rồi bấm Lưu.";
+    } else out.textContent = srNoteText(r);
+  });
+}
+
+$("#micTestBtn").addEventListener("click", async () => {
+  if (micTest) return endMicTest(false);
+  recorder.release(); // nhả micro của bài đang làm (nếu có)
+  const audio = recordAudio($("#setMic").value);
+  const out = $("#micTestText");
+  const au = $("#micTestAudio");
+  if (au.src) URL.revokeObjectURL(au.src);
+  au.removeAttribute("src");
+  au.hidden = true;
+  $("#micTest").hidden = false;
+  $("#micLevelBox").hidden = !audio;
+  out.textContent = "🔴 Đang nghe… hãy nói: “Hello, my name is … I'm … years old.”";
+  $("#micTestBtn").textContent = "⏹ Dừng";
+  const rec = new Recorder();
+  micTest = { rec };
+  try {
+    await rec.start({
+      maxSec: 8,
+      audio,
+      onText: (t) => micTest?.rec === rec && (out.textContent = "🔴 " + (t || "Đang nghe…")),
+      onLevel: (rms) => ($("#micLevel").style.width = Math.min(100, Math.round(rms * 700)) + "%"),
+      onLimit: () => micTest?.rec === rec && endMicTest(false),
+      onFatal: () => setTimeout(() => micTest?.rec === rec && endMicTest(false), 50),
+    });
+    // Bấm Dừng / đóng Cài đặt trong lúc máy còn đang hỏi quyền micro
+    if (micTest?.rec !== rec) {
+      rec.cancel();
+      rec.release();
+    }
+  } catch (err) {
+    if (micTest?.rec === rec) micTest = null;
+    $("#micTestBtn").textContent = "🎤 Thử micro";
+    $("#micLevelBox").hidden = true;
+    out.textContent = micErrorText(err);
+  }
+});
 
 // Danh sách giọng của Chrome tải chậm; đổi accent thì giọng "Tự động" cũng đổi.
 synth?.addEventListener?.("voiceschanged", refillVoiceSettings);
@@ -1730,7 +1930,9 @@ $("#settingsDlg").addEventListener("close", () => {
     stopSpeaking();
     previewing = false;
   }
+  endMicTest(true);
   if ($("#settingsDlg").returnValue !== "save") return;
+  settings.mic = $("#setMic").value;
   settings.rate = Number($("#setRate").value);
   settings.accent = $("#setAccent").value;
   settings.subtitles = $("#setSubs").checked;
